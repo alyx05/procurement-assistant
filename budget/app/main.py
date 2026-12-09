@@ -1,13 +1,27 @@
-from fastapi import FastAPI, HTTPException
+from contextlib import asynccontextmanager
 
-app = FastAPI(title="Budget Service")
+from fastapi import Depends, FastAPI, HTTPException
+from sqlalchemy.orm import Session
 
-# In-memory for now, same approach as Supplier. Postgres comes later.
-DEPARTMENTS = {
-    "dubai-office": {"department": "dubai-office", "budget": 100000, "spent": 20000},
-    "engineering": {"department": "engineering", "budget": 250000, "spent": 240000},
-    "marketing": {"department": "marketing", "budget": 50000, "spent": 10000},
-}
+from .db import Base, SessionLocal, engine
+from .models import Department
+from .seed import seed
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    Base.metadata.create_all(bind=engine)
+    with SessionLocal() as db:
+        seed(db)
+    yield
+
+
+app = FastAPI(title="Budget Service", lifespan=lifespan)
+
+
+def get_db():
+    with SessionLocal() as db:
+        yield db
 
 
 @app.get("/health")
@@ -16,19 +30,25 @@ def health():
 
 
 @app.get("/budgets/{department}")
-def get_budget(department: str):
-    d = DEPARTMENTS.get(department)
+def get_budget(department: str, db: Session = Depends(get_db)):
+    d = db.get(Department, department)
     if not d:
         raise HTTPException(404, "Department not found")
-    return {**d, "remaining": d["budget"] - d["spent"]}
+    budget, spent = float(d.budget), float(d.spent)
+    return {
+        "department": d.name,
+        "budget": budget,
+        "spent": spent,
+        "remaining": budget - spent,
+    }
 
 
 @app.post("/budgets/{department}/check")
-def check_budget(department: str, amount: float):
-    d = DEPARTMENTS.get(department)
+def check_budget(department: str, amount: float, db: Session = Depends(get_db)):
+    d = db.get(Department, department)
     if not d:
         raise HTTPException(404, "Department not found")
-    remaining = d["budget"] - d["spent"]
+    remaining = float(d.budget) - float(d.spent)
     return {
         "department": department,
         "amount": amount,

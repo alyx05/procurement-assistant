@@ -23,10 +23,29 @@ services:
       supplier-db:
         condition: service_healthy
 
+  budget-db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: budget
+      POSTGRES_PASSWORD: budget
+      POSTGRES_DB: budget
+    volumes:
+      - budget-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U budget -d budget"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
   budget:
     build: ./budget
     ports:
       - "8002:8002"
+    environment:
+      DATABASE_URL: postgresql+psycopg2://budget:budget@budget-db:5432/budget
+    depends_on:
+      budget-db:
+        condition: service_healthy
 
   order:
     build: ./order
@@ -41,3 +60,4 @@ services:
 
 volumes:
   supplier-data:
+  budget-data:
