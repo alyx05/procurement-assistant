@@ -1,20 +1,38 @@
-from fastapi import FastAPI, HTTPException
+from contextlib import asynccontextmanager
 
-app = FastAPI(title="Supplier Service")
+from fastapi import Depends, FastAPI, HTTPException
+from sqlalchemy.orm import Session
 
-# Replace with Postgres + SQLAlchemy once the flow works end to end
-SUPPLIERS = {
-    1: {"id": 1, "name": "TechSource LLC", "risk": "low", "blocked": False},
-    2: {"id": 2, "name": "QuickParts FZE", "risk": "high", "blocked": True},
-}
+from .db import Base, SessionLocal, engine
+from .models import Supplier
+from .seed import seed
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    Base.metadata.create_all(bind=engine)
+    with SessionLocal() as db:
+        seed(db)
+    yield
+
+
+app = FastAPI(title="Supplier Service", lifespan=lifespan)
+
+
+def get_db():
+    with SessionLocal() as db:
+        yield db
+
 
 @app.get("/health")
 def health():
     return {"status": "ok"}
 
+
 @app.get("/suppliers/{supplier_id}")
-def get_supplier(supplier_id: int):
-    s = SUPPLIERS.get(supplier_id)
+def get_supplier(supplier_id: int, db: Session = Depends(get_db)):
+    s = db.get(Supplier, supplier_id)
     if not s:
         raise HTTPException(404, "Supplier not found")
-    return s
+    # Same response shape as before, so Order doesn't need any changes
+    return {"id": s.id, "name": s.name, "risk": s.risk, "blocked": s.blocked}

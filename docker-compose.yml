@@ -1,8 +1,27 @@
 services:
+  supplier-db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: supplier
+      POSTGRES_PASSWORD: supplier
+      POSTGRES_DB: supplier
+    volumes:
+      - supplier-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U supplier -d supplier"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
   supplier:
     build: ./supplier
     ports:
       - "8001:8001"
+    environment:
+      DATABASE_URL: postgresql+psycopg2://supplier:supplier@supplier-db:5432/supplier
+    depends_on:
+      supplier-db:
+        condition: service_healthy
 
   budget:
     build: ./budget
@@ -19,3 +38,6 @@ services:
     depends_on:
       - supplier
       - budget
+
+volumes:
+  supplier-data:
