@@ -1,0 +1,21 @@
+services:
+  supplier:
+    build: ./supplier
+    ports:
+      - "8001:8001"
+
+  budget:
+    build: ./budget
+    ports:
+      - "8002:8002"
+
+  order:
+    build: ./order
+    ports:
+      - "8003:8003"
+    environment:
+      SUPPLIER_URL: http://supplier:8001
+      BUDGET_URL: http://budget:8002
+    depends_on:
+      - supplier
+      - budget
