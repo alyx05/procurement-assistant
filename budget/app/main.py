@@ -7,6 +7,7 @@ from .db import Base, SessionLocal, engine
 from .models import Department
 from .seed import seed
 
+from .logging_setup import add_tracing
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -17,7 +18,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Budget Service", lifespan=lifespan)
-
+add_tracing(app, "budget")
 
 def get_db():
     with SessionLocal() as db:
