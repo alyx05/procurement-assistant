@@ -1,8 +1,6 @@
-import os
 import uuid
 from contextlib import asynccontextmanager
 
-import httpx
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -11,10 +9,7 @@ from .db import Base, SessionLocal, engine
 from .models import Order
 
 from .logging_setup import add_tracing, trace_id_var
-
-SUPPLIER_URL = os.getenv("SUPPLIER_URL", "http://localhost:8001")
-BUDGET_URL = os.getenv("BUDGET_URL", "http://localhost:8002")
-
+from .clients import DependencyError, check_budget, get_supplier
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -61,30 +56,25 @@ def create_order(req: OrderRequest, db: Session = Depends(get_db)):
     total = req.quantity * req.unit_price
 
     try:
-        with httpx.Client(timeout=5.0, headers={"X-Trace-ID": trace_id_var.get()}) as client:
-            s = client.get(f"{SUPPLIER_URL}/suppliers/{req.supplier_id}")
-            if s.status_code == 404:
-                raise HTTPException(400, "Unknown supplier")
-            s.raise_for_status()
-            supplier = s.json()
-            if supplier["blocked"]:
-                raise HTTPException(422, f"Supplier {supplier['name']} is blocked")
+        s = get_supplier(req.supplier_id)
+        if s.status_code == 404:
+            raise HTTPException(400, "Unknown supplier")
+        supplier = s.json()
+        if supplier["blocked"]:
+            raise HTTPException(422, f"Supplier {supplier['name']} is blocked")
 
-            b = client.post(
-                f"{BUDGET_URL}/budgets/{req.department}/check",
-                params={"amount": total},
+        b = check_budget(req.department, total)
+        if b.status_code == 404:
+            raise HTTPException(400, "Unknown department")
+        budget = b.json()
+        if not budget["approved"]:
+            raise HTTPException(
+                422,
+                f"Over budget: needs {total}, only {budget['remaining']} remaining",
             )
-            if b.status_code == 404:
-                raise HTTPException(400, "Unknown department")
-            b.raise_for_status()
-            budget = b.json()
-            if not budget["approved"]:
-                raise HTTPException(
-                    422,
-                    f"Over budget: needs {total}, only {budget['remaining']} remaining",
-                )
-    except httpx.RequestError as e:
-        raise HTTPException(503, f"Dependency unavailable: {type(e).__name__}")
+    except DependencyError as e:
+        logger.warning("dependency unavailable", extra={"fields": {"error": str(e)}})
+        raise HTTPException(503, f"Dependency unavailable: {e}")
 
     order = Order(
         id=str(uuid.uuid4()),
