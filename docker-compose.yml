@@ -47,17 +47,37 @@ services:
       budget-db:
         condition: service_healthy
 
+  order-db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: order
+      POSTGRES_PASSWORD: order
+      POSTGRES_DB: order
+    volumes:
+      - order-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U order -d order"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
   order:
     build: ./order
     ports:
       - "8003:8003"
     environment:
+      DATABASE_URL: postgresql+psycopg2://order:order@order-db:5432/order
       SUPPLIER_URL: http://supplier:8001
       BUDGET_URL: http://budget:8002
     depends_on:
-      - supplier
-      - budget
+      order-db:
+        condition: service_healthy
+      supplier:
+        condition: service_started
+      budget:
+        condition: service_started
 
 volumes:
   supplier-data:
   budget-data:
+  order-data:
