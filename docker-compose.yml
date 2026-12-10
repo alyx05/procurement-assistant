@@ -61,6 +61,16 @@ services:
       timeout: 3s
       retries: 10
 
+  redis:
+    image: redis:7
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
   order:
     build: ./order
     ports:
@@ -69,15 +79,31 @@ services:
       DATABASE_URL: postgresql+psycopg2://order:order@order-db:5432/order
       SUPPLIER_URL: http://supplier:8001
       BUDGET_URL: http://budget:8002
+      REDIS_URL: redis://redis:6379
     depends_on:
       order-db:
+        condition: service_healthy
+      redis:
         condition: service_healthy
       supplier:
         condition: service_started
       budget:
         condition: service_started
 
+  worker:
+    build: ./worker
+    environment:
+      REDIS_URL: redis://redis:6379
+      ORDER_URL: http://order:8003
+      CONSUMER_NAME: worker-1
+    depends_on:
+      redis:
+        condition: service_healthy
+      order:
+        condition: service_started
+
 volumes:
   supplier-data:
   budget-data:
   order-data:
+  redis-data:
