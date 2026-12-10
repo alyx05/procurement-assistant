@@ -1,9 +1,10 @@
 import uuid
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Header
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
 
 from .db import Base, SessionLocal, engine
 from .models import Order
@@ -52,7 +53,22 @@ def health():
 
 
 @app.post("/orders", status_code=201)
-def create_order(req: OrderRequest, db: Session = Depends(get_db)):
+def create_order(
+    req: OrderRequest,
+    db: Session = Depends(get_db),
+    idempotency_key: str | None = Header(default=None),
+):
+    if idempotency_key:
+        existing = (
+            db.query(Order).filter(Order.idempotency_key == idempotency_key).first()
+        )
+        if existing:
+            logger.info(
+                "idempotent replay",
+                extra={"fields": {"order_id": existing.id, "key": idempotency_key}},
+            )
+            return order_to_dict(existing)
+        
     total = req.quantity * req.unit_price
 
     try:
@@ -84,9 +100,21 @@ def create_order(req: OrderRequest, db: Session = Depends(get_db)):
         quantity=req.quantity,
         total=total,
         status="created",
+        idempotency_key=idempotency_key,
     )
     db.add(order)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # Two identical requests raced past the check above; the unique
+        # constraint let only one win. Return the winner.
+        db.rollback()
+        existing = (
+            db.query(Order).filter(Order.idempotency_key == idempotency_key).first()
+        )
+        if existing:
+            return order_to_dict(existing)
+        raise
     db.refresh(order)
     logger.info("order created", extra={"fields": {"order_id": order.id, "total": total}})
     return order_to_dict(order)
