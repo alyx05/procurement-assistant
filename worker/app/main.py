@@ -61,7 +61,9 @@ def handle(fields: dict) -> None:
 
 
 def main() -> None:
-    r = redis.Redis.from_url(REDIS_URL, decode_responses=True)
+    r = redis.Redis.from_url(
+        REDIS_URL, decode_responses=True, socket_timeout=15, socket_connect_timeout=5
+    )
 
     while True:
         try:
@@ -90,7 +92,7 @@ def main() -> None:
                                     extra={"fields": {"msg_id": msg_id, "error": type(e).__name__}},
                                 )
                                 time.sleep(2)
-        except redis.ConnectionError:
+        except (redis.ConnectionError, redis.TimeoutError):
             log.warning("redis unavailable, retrying")
             time.sleep(2)
 
